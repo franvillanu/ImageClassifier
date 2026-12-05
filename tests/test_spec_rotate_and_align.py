@@ -7,14 +7,14 @@ import cv2
 import numpy as np
 import pytest
 from PIL import Image
-from PyQt6.QtCore import QStandardPaths, Qt
+from PyQt6.QtCore import QStandardPaths, Qt, QTimer
 from PyQt6.QtTest import QTest
 
 from image_classifier.config import DEFAULT_CONFIG
 from image_classifier.editor import align
 from image_classifier.imaging import huge
 
-REQUIRES = ["RA-1", "RA-2", "RA-3", "RA-4", "RA-5", "RA-6", "RA-7", "RA-8"]
+REQUIRES = ["RA-1", "RA-2", "RA-3", "RA-4", "RA-5", "RA-6", "RA-7", "RA-8", "RA-9"]
 
 
 def _wait(qapp, cond, timeout=10.0):
@@ -198,6 +198,38 @@ def _screen(win):
     win.set_advanced_rotation(True)
     win.rotate_action()
     return win.photo_editor
+
+
+def test_ra9_r_turns_the_preview_clockwise(win):
+    """RA-9: R turns the preview by 90° even with the straighten ruler focused."""
+    screen = _screen(win)
+    try:
+        QTest.keyClick(screen, Qt.Key.Key_R)
+        assert screen.rot90 == 1 and screen.result_size == (1000, 1600)
+        assert screen.btn_save.isEnabled()
+        screen.set_angle(7.5)
+        screen.ruler.setFocus()
+        QTest.keyClick(screen.ruler, Qt.Key.Key_R)
+        assert screen.rot90 == 2 and screen.angle == 7.5
+        assert win.image_viewer.rotation_angle == 0
+    finally:
+        screen._close()
+
+
+def test_ra9_r_works_after_canceling_replace(win, qapp):
+    """RA-9: the viewer's R shortcut cannot take over after the replace prompt."""
+    screen = _screen(win)
+    try:
+        win.activateWindow()
+        qapp.processEvents()
+        screen.set_angle(7.5)
+        QTimer.singleShot(0, lambda: QTest.keyClick(win.overlay_dialog, Qt.Key.Key_Escape))
+        screen.save(overwrite=True)
+        qapp.processEvents()
+        QTest.keyClick(qapp.focusWidget() or win, Qt.Key.Key_R)
+        assert screen.rot90 == 1 and screen.angle == 7.5
+    finally:
+        screen._close()
 
 
 def test_ra7_zoom_about_the_pointer_with_limits(win, qapp):
