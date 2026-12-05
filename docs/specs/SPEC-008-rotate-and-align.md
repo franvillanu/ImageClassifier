@@ -21,6 +21,7 @@ the empty corners are black. It works for every photo size; on maps it is the wa
 | RA-6 | The screen does not open while the photo has unsaved changes in the viewer (rotation by R is not one; sharpen/crop/brightness are): it says to save or undo them first. | The save works on the file, so it would silently drop them. |
 | RA-7 | The screen zooms and pans so the user can check where the photo is being aligned: the wheel and + / - zoom about the pointer (or the centre), from fitted up to 4 screen pixels per pixel of the frame it shows (400 % for a normal photo; when the frame is a reduced copy, as for a huge map, never beyond 100 % of the real pixels). The level is shown relative to the real pixels, as "Fit (5 %)" when fitted and "Zoom 100 %" otherwise; dragging pans while zoomed; double-click, Backspace or Ctrl+0 fit again. The zoom level is shown next to the result size. The frame can never leave the view, and zoom/pan never change the result. A fine grid at a fixed screen spacing shows while the ruler is dragged. | User: some images need the user to see where they are rotating. A grid in screen pixels stays useful at any zoom. |
 | RA-8 | Zoom, pan, turns and angle changes never copy or rebuild the photo frame: the screen draws the one frame it was given (long side up to 8192 px, so zoom shows real detail) and Qt only touches the pixels inside the view. While the ruler or a pan drag is active the photo is drawn with fast sampling and smooth again on release. | User: no performance sacrifice. A per-turn rotated copy of an 8192 px frame is 235 MB. |
+| RA-9 | In the rotate-and-align screen, pressing R turns the preview 90° clockwise, just like the right-turn button, and keeps the chosen straighten angle. R also works after dismissing the replace confirmation. | User: keep the basic rotation shortcut available inside advanced rotation. |
 
 ## Evidence
 
@@ -29,6 +30,11 @@ the empty corners are black. It works for every photo size; on maps it is the wa
   1600), corner pixels < 12 (black), centre unchanged; quarter turns alone are bit-exact (`np.rot90`). `py -m pytest -q`: 516 passed.
 - 2026-11-21 (zoom): painting a 8192 x 5461 frame tilted 3.7 degrees into the screen's view (offscreen raster, grab checked to
   contain the photo): 4.8 ms fitted, 1.3 ms fully zoomed. Turns/zoom/pan/angle keep the same `QImage` (cache key unchanged).
+- 2026-12-05 (RA-9): the shortcut test failed before the handler was added (the preview stayed at 0°). In the running Windows
+  app, R opened the screen from the viewer and turned the preview with the ruler focused. In both windowed and fullscreen
+  modes, R and the clockwise button each caused one canvas paint wave and zero top-level expose or resize events.
+  A second test reproduced the viewer shortcut taking over after the replace confirmation was dismissed. It passed
+  with native Windows Qt after restoring focus and disabling the viewer shortcuts again.
 
 ## Decision log
 
@@ -38,3 +44,4 @@ the empty corners are black. It works for every photo size; on maps it is the wa
 - 2026-11-21: the zoom limit follows the frame's own detail (4 screen px per frame px), not the real pixel count: past that
   a map would only get blurrier, and a true 1:1 view of a 32,000 px map needs a tiled viewer (not built).
 - Unverified offscreen: how the screen looks and feels.
+- 2026-12-05: inside the screen, R uses the same turn action as the clockwise button, preserving the straighten angle.

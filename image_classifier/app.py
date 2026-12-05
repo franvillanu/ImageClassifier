@@ -1449,9 +1449,15 @@ class PhotoViewer(QMainWindow):
         rot90 = (angle // 90) % 4 if angle % 90 == 0 else 0
 
         def confirm_overwrite():
-            return self.show_custom_dialog(
+            result = self.show_custom_dialog(
                 t["overwrite_image_confirm"].format(current_image=filename),
-                icon_type="warning", buttons="yesno") == QDialog.DialogCode.Accepted
+                icon_type="warning", buttons="yesno")
+            # The dialog restores the viewer's controls when it closes.
+            self.disable_all_shortcuts()
+            if self.floating_menu is not None:
+                self.floating_menu.setEnabled(False)
+            self.photo_editor.setFocus()
+            return result == QDialog.DialogCode.Accepted
 
         self.disable_all_shortcuts()
         if getattr(self, "floating_menu", None) is not None:

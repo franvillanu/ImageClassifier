@@ -425,6 +425,8 @@ class AlignScreen(QWidget):
             self._close()
         elif ctrl and k == Qt.Key.Key_S:
             self.save(overwrite=not shift)  # Ctrl+S replace, Ctrl+Shift+S copy (same as the editor)
+        elif k == Qt.Key.Key_R and mods == Qt.KeyboardModifier.NoModifier:
+            self.turn(clockwise=True)
         elif k == Qt.Key.Key_Left and not ctrl:
             self.set_angle(self._angle - step)
         elif k == Qt.Key.Key_Right and not ctrl:
