@@ -289,3 +289,18 @@ def test_cv9_resize_before_full_frame_does_not_leave_blur_on_screen(view, qapp):
     full.fill(Qt.GlobalColor.gray)
     view._on_full_frame(ImageFrame("x.jpg", full.toImage(), True), view.current_load_id)
     assert _shown_longest(view) >= view.preview_dimension() - 2
+
+
+def test_cv9_photo_smaller_than_screen_still_replaces_stale_preview(view, qapp):
+    """CV-9: a photo smaller than the screen's preview size must not keep the undersized startup preview."""
+    preview = QPixmap(1024, 640)
+    preview.fill(Qt.GlobalColor.gray)
+    view.onImageLoaded(preview, True, False, view.current_load_id,
+                       full_resolution=False, source_size=(1800, 1125))
+    view.resize(1800, 1100)
+    qapp.processEvents()
+    assert view.preview_dimension() > 1800  # the whole photo is smaller than the preview size
+    full = QPixmap(1800, 1125)
+    full.fill(Qt.GlobalColor.gray)
+    view._attach_full_resolution(full, view.current_load_id)
+    assert _shown_longest(view) == 1800  # drawn from the full source, not the stretched 1024 preview
