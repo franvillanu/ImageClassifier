@@ -23,17 +23,18 @@ from __future__ import annotations
 import math
 
 import cv2
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PyQt6.QtWidgets import QWidget
 
 from image_classifier.editor import geometry as g
 from image_classifier.editor.qtimage import rgba_to_qimage
 from image_classifier.editor.state import CropGeometry, EditState
-from image_classifier.editor.widgets import ui_font
+from image_classifier.editor.widgets import ACCENT_HOVER, ui_font
 
 CORNER_HIT = 20
 EDGE_HIT = 12
+MIDPOINT_SNAP = 8  # logical canvas pixels
 ROTATE_BAND = 56  # px outside the frame where dragging straightens
 MARGIN = 24
 MAX_ZOOM = 8.0  # physical screen px per source px
@@ -283,11 +284,27 @@ class CropCanvas(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 230), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(frame.adjusted(0, 0, -1, -1))
+        if self._gesture and any(self._gesture.get("midpoint_snap", ())):
+            mid = view.to_screen((W / 2.0, H / 2.0))
+            self._paint_midpoint_guides(p, image, mid, self._gesture["midpoint_snap"])
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self._paint_handles(p, frame)
         if self._gesture is not None or self._grid:
             self._paint_size(p, frame)
         p.end()
+
+    def _paint_midpoint_guides(self, p: QPainter, image: QPainterPath,
+                               midpoint: g.Point, snapped: tuple[bool, bool]):
+        x, y = midpoint
+        lines = [line for active, line in zip(snapped, (QLineF(x, 0, x, self.height()),
+                                                        QLineF(0, y, self.width(), y))) if active]
+        p.save()
+        p.setClipPath(image, Qt.ClipOperation.IntersectClip)
+        p.setPen(QPen(QColor(0, 0, 0, 180), 4))
+        p.drawLines(lines)
+        p.setPen(QPen(QColor(ACCENT_HOVER), 2))
+        p.drawLines(lines)
+        p.restore()
 
     def _paint_grid(self, p: QPainter, f: QRectF):
         n = 9 if self._grid == "fine" else 3
@@ -428,7 +445,9 @@ class CropCanvas(QWidget):
             aspect = start.aspect
             if aspect is None and e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
                 aspect = start.crop.w / start.crop.h
-            crop = g.resize_handle(start.crop, kind, (d.x() / view.zoom, d.y() / view.zoom), aspect, bounds)
+            delta = (d.x() / view.zoom, d.y() / view.zoom)
+            crop, gst["midpoint_snap"] = g.resize_handle_to_midpoint(
+                start.crop, kind, delta, aspect, bounds, MIDPOINT_SNAP / view.zoom)
             self._apply(crop, False)
 
     def mouseReleaseEvent(self, e):
