@@ -378,7 +378,7 @@ def test_ed13_each_edge_snaps_at_fit_and_zoom(editor, axis, side, zoom):
     start = mid + direction * (extent / 2)
 
     _mouse(canvas, QEvent.Type.MouseButtonPress, start)
-    for distance, expected in ((9, 9), (8, 0), (12, 12), (5, 0)):
+    for distance, expected in ((9, 9), (8, 0), (12, 0), (15, 15), (5, 0)):
         _mouse(canvas, QEvent.Type.MouseMove, mid + direction * distance)
         rect = view.frame_rect(editor._state.crop)
         edge = rect[axis] + (rect[axis + 2] if side > 0 else 0)
@@ -412,7 +412,7 @@ def test_ed14_corner_shows_both_guides_only_while_snapped(editor):
     view = canvas._view
     mx, my = view.to_screen(tuple(size / 2 for size in editor._state.oriented_size))
     fx, fy, fw, fh = view.frame_rect(editor._state.crop)
-    near, far = QPointF(mx + 4, my + 4), QPointF(mx + 14, my + 14)
+    near, far = QPointF(mx + 4, my + 4), QPointF(mx + 20, my + 20)
 
     def guide_pixels():
         screenshot = canvas.grab()
@@ -476,3 +476,26 @@ def test_ed15_unreachable_midpoints_keep_crop_constraints(editor):
     assert result.w == pytest.approx(440)
     assert result.h == pytest.approx(440)
     assert g.is_valid(result, state.oriented_size)
+
+
+def test_ed13_snap_has_hysteresis_against_boundary_jitter(editor):
+    """ED-13: once snapped the edge holds until 14 px away; a pointer wobbling at the boundary cannot toggle it."""
+    canvas = editor.crop_canvas
+    view = canvas._view
+    mx, my = view.to_screen(tuple(size / 2 for size in editor._state.oriented_size))
+    fx, fy, fw, fh = view.frame_rect(editor._state.crop)
+    _mouse(canvas, QEvent.Type.MouseButtonPress, QPointF(fx + fw, fy + fh / 2))
+
+    def edge_after(distance):
+        _mouse(canvas, QEvent.Type.MouseMove, QPointF(mx + distance, fy + fh / 2))
+        rect = view.frame_rect(editor._state.crop)
+        return rect[0] + rect[2] - mx
+
+    assert edge_after(20) == pytest.approx(20)  # free
+    assert edge_after(7) == pytest.approx(0)  # engaged
+    assert [edge_after(d) for d in (9, 12, 13, 9, 12)] == [pytest.approx(0)] * 5  # holds, however it wobbles
+    assert edge_after(15) == pytest.approx(15)  # released
+    assert edge_after(9) == pytest.approx(9)  # not re-engaged until inside 8 px again
+    assert edge_after(13) == pytest.approx(13)
+    assert edge_after(8) == pytest.approx(0)
+    _mouse(canvas, QEvent.Type.MouseButtonRelease, QPointF(mx + 8, fy + fh / 2))

@@ -34,7 +34,8 @@ from image_classifier.editor.widgets import ACCENT_HOVER, ui_font
 
 CORNER_HIT = 20
 EDGE_HIT = 12
-MIDPOINT_SNAP = 8  # logical canvas pixels
+MIDPOINT_SNAP = 8  # logical canvas pixels: distance that engages the snap
+MIDPOINT_RELEASE = 14  # ...and that releases it again (hysteresis, ED-13)
 ROTATE_BAND = 56  # px outside the frame where dragging straightens
 MARGIN = 24
 MAX_ZOOM = 8.0  # physical screen px per source px
@@ -446,8 +447,9 @@ class CropCanvas(QWidget):
             if aspect is None and e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
                 aspect = start.crop.w / start.crop.h
             delta = (d.x() / view.zoom, d.y() / view.zoom)
+            reach = MIDPOINT_RELEASE if any(gst.get("midpoint_snap", ())) else MIDPOINT_SNAP
             crop, gst["midpoint_snap"] = g.resize_handle_to_midpoint(
-                start.crop, kind, delta, aspect, bounds, MIDPOINT_SNAP / view.zoom)
+                start.crop, kind, delta, aspect, bounds, reach / view.zoom)
             self._apply(crop, False)
 
     def mouseReleaseEvent(self, e):

@@ -20,7 +20,7 @@ Tests: `tests/test_spec_editor_view.py`
 | ED-11 | The dial that sets the selected adjustment (Nitidez, Brillo…) sits on the same near-opaque rounded grey container as the bottom row, directly above it, so its label, ticks and value are readable over any photo; the photo keeps the space above the dial's container. | User (2026-11-14, screenshot): the dial floated bare over a light, textured pavement and its ticks and "Nitidez +30" got lost; ED-8 had only given the bottom row a container. |
 | ED-12 | The viewer's floating menu has one Editar button (sliders icon) that opens the editor on the Ajuste tab, in place of the separate Brillo and Nitidez buttons (both opened the same tab); Recortar stays. | User (2026-11-14): "Brillo y nitidez lo reemplazaría por un único icono de editar"; two buttons for one destination only added clutter. |
 | ED-6 | Without the rail, the space kept free on the photo's left and right is the same and only the edge gap, so the photo is centred and can use the full width. | The rail's width was reserved on both sides, shrinking wide photos for no reason. |
-| ED-13 | While resizing in Recortar, each dragged edge within 8 canvas pixels of the corresponding horizontal or vertical axis through the photo's centre snaps to that axis. Free corners can snap on both axes at once. The threshold stays constant with zoom and the axes follow the photo with pan and straightening. Dragging farther away resumes free resizing, and releasing on the axis keeps the snapped crop. | The user needs to find and crop precisely at the halfway point of a photo. |
+| ED-13 | While resizing in Recortar, each dragged edge within 8 canvas pixels of the corresponding horizontal or vertical axis through the photo's centre snaps to that axis. Free corners can snap on both axes at once. The threshold stays constant with zoom and the axes follow the photo with pan and straightening. Once snapped, the edge stays on the axis until the pointer is more than 14 canvas pixels away (hysteresis), so a pointer resting near the 8 pixel boundary cannot toggle the snap and the guide back and forth. Dragging farther away resumes free resizing, and releasing on the axis keeps the snapped crop. | The user needs to find and crop precisely at the halfway point of a photo. |
 | ED-14 | Each active midpoint snap shows a blue guide through the photo's centre, clipped to the photo. The guide disappears as soon as the edge leaves the snap range or the drag ends. | The guide shows which halfway point the edge has reached. |
 | ED-15 | Midpoint snapping respects the image bounds, minimum crop size and locked aspect ratio. If the ratio only allows one of two nearby axes, the closest reachable axis wins. | The crop remains valid and keeps the selected proportions. |
 
@@ -64,6 +64,11 @@ Tests: `tests/test_spec_editor_view.py`
   applying the crop kept that size. Native window captures showed both guides during the snap, and
   neither after moving away or releasing. Each drag (press, four moves, release) produced six canvas
   paint waves and zero top-level Expose or Resize events before and after the change in both modes.
+
+- 2026-12-06 — ED-13 flicker report (user, real app). Offscreen drag in 1 px steps showed the edge jumps
+  8.5 px → 0 → 8.5 px at the single 8 px boundary: no feedback loop, no view change, but a pointer resting at
+  the boundary toggles snap and guide on every pixel of tremor. Hypothesis (not reproduced live): that toggling
+  is the flicker. The hysteresis test fails on the old code (edge follows the pointer at 9 px after engaging).
 
 ## Decision log
 
