@@ -308,6 +308,50 @@ def resize_handle(
     return _lerp_crop(start, target, _max_step(start, target, bounds))
 
 
+def resize_handle_to_midpoint(
+    start: CropGeometry,
+    handle: str,
+    delta: Point,
+    aspect: float | None,
+    bounds: Size,
+    tolerance: float,
+) -> tuple[CropGeometry, tuple[bool, bool]]:
+    """Snap dragged edges to the photo centre along the frame axes, where reachable."""
+    crop = resize_handle(start, handle, delta, aspect, bounds)
+    sx, sy = HANDLES[handle]
+    ux, uy = frame_axes(start.angle)
+    mx, my = bounds[0] / 2.0, bounds[1] / 2.0
+
+    def edge_offsets(rect: CropGeometry) -> Point:
+        dx, dy = rect.cx - mx, rect.cy - my
+        return (ux[0] * dx + ux[1] * dy + sx * rect.w / 2.0,
+                uy[0] * dx + uy[1] * dy + sy * rect.h / 2.0)
+
+    offset_x, offset_y = edge_offsets(crop)
+    nearby = sorted((abs(offset), axis) for axis, (side, offset) in
+                    enumerate(((sx, offset_x), (sy, offset_y)))
+                    if side and abs(offset) <= tolerance + EPS)
+    attempts = [(True, True)] if aspect is None and len(nearby) == 2 else []
+    attempts.extend((axis == 0, axis == 1) for _, axis in nearby)
+
+    for snap_x, snap_y in attempts:
+        w = crop.w - sx * offset_x if snap_x else crop.w
+        h = crop.h - sy * offset_y if snap_y else crop.h
+        if aspect is not None:
+            if snap_x:
+                h = w / aspect
+            else:
+                w = h * aspect
+        # Use the normal resize constraints and confirm that the requested axes were reached.
+        snapped = resize_handle(start, handle, (sx * (w - start.w), sy * (h - start.h)), aspect, bounds)
+        x, y = edge_offsets(snapped)
+        aligned_x, aligned_y = bool(sx) and abs(x) <= EPS, bool(sy) and abs(y) <= EPS
+        if (not snap_x or aligned_x) and (not snap_y or aligned_y):
+            return snapped, (aligned_x, aligned_y)
+
+    return crop, (False, False)
+
+
 # --------------------------------------------------------------------------- orientation actions
 
 def _map_point_rot_cw(p: Point, size: Size) -> Point:

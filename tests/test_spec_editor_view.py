@@ -1,4 +1,5 @@
-"""Executable form of docs/specs/SPEC-004-editor-view.md (ED-1 to ED-8)."""
+"""Executable form of docs/specs/SPEC-004-editor-view.md."""
+import random
 import time
 
 import numpy as np
@@ -13,7 +14,8 @@ from image_classifier.editor.editor_window import PhotoEditor
 from image_classifier.editor.render import output_to_source_matrix
 from image_classifier.editor.state import CropGeometry, EditState, Orientation
 
-REQUIRES = ["ED-1", "ED-2", "ED-3", "ED-4", "ED-5", "ED-6", "ED-7", "ED-8", "ED-9", "ED-10", "ED-11", "ED-12"]
+REQUIRES = ["ED-1", "ED-2", "ED-3", "ED-4", "ED-5", "ED-6", "ED-7", "ED-8", "ED-9", "ED-10", "ED-11", "ED-12",
+            "ED-13", "ED-14", "ED-15"]
 
 
 def _wait(pred, timeout=10.0):
@@ -360,3 +362,168 @@ def test_ed12_one_edit_button_replaces_brightness_and_sharpness(qapp):
     assert len(buttons) == 9  # open, export, crop, edit, rotate, fullscreen, slideshow, filter, settings (was 10)
     menu.edit_button.click()
     assert Host.opened == ["adjust"]
+
+
+@pytest.mark.parametrize("axis, side", [(0, -1), (0, 1), (1, -1), (1, 1)])
+@pytest.mark.parametrize("zoom", [1.0, 1.15])
+def test_ed13_each_edge_snaps_at_fit_and_zoom(editor, axis, side, zoom):
+    """ED-13: the threshold is in canvas pixels and release commits the exact half."""
+    canvas = editor.crop_canvas
+    initial = editor._state
+    canvas.zoom_by(zoom, QPointF(canvas.width() * 0.43, canvas.height() * 0.45))
+    view = canvas._view
+    midpoint = view.to_screen(tuple(size / 2 for size in initial.oriented_size))
+    extent = view.frame_rect(initial.crop)[axis + 2]
+    direction = (QPointF(side, 0), QPointF(0, side))[axis]
+    mid = QPointF(*midpoint)
+    start = mid + direction * (extent / 2)
+
+    _mouse(canvas, QEvent.Type.MouseButtonPress, start)
+    for distance, expected in ((9, 9), (8, 0), (12, 0), (15, 15), (5, 0)):
+        _mouse(canvas, QEvent.Type.MouseMove, mid + direction * distance)
+        rect = view.frame_rect(editor._state.crop)
+        edge = rect[axis] + (rect[axis + 2] if side > 0 else 0)
+        assert edge == pytest.approx(midpoint[axis] + side * expected)
+    _mouse(canvas, QEvent.Type.MouseButtonRelease, mid + direction * 5)
+    assert editor._state.output_size[axis] == initial.oriented_size[axis] // 2
+    editor._undo()
+    assert editor._state == initial
+
+
+def test_ed13_snaps_through_photo_centre_after_straightening(editor):
+    """ED-13: the snap axis passes through the photo's centre in the current view."""
+    editor._ruler_pressed()
+    editor._ruler_changed(17.0)
+    editor._ruler_released()
+    canvas = editor.crop_canvas
+    canvas.zoom_by(1.1, QPointF(canvas.width() * 0.4, canvas.height() * 0.55))
+    view = canvas._view
+    mx, my = view.to_screen(tuple(size / 2 for size in editor._state.oriented_size))
+    fx, fy, fw, fh = view.frame_rect(editor._state.crop)
+    _drag(canvas, QPointF(fx + fw, fy + fh / 2), QPointF(mx + 4, my))
+    crop = editor._state.crop
+    x, _, w, _ = view.frame_rect(crop)
+    assert x + w == pytest.approx(mx)
+    assert crop.angle == 17.0 and g.is_valid(crop, editor._state.oriented_size)
+
+
+def test_ed14_corner_shows_both_guides_only_while_snapped(editor):
+    """ED-13, ED-14: a free corner can snap both axes and both blue guides follow the drag."""
+    canvas = editor.crop_canvas
+    view = canvas._view
+    mx, my = view.to_screen(tuple(size / 2 for size in editor._state.oriented_size))
+    fx, fy, fw, fh = view.frame_rect(editor._state.crop)
+    near, far = QPointF(mx + 4, my + 4), QPointF(mx + 20, my + 20)
+
+    def guide_pixels():
+        screenshot = canvas.grab()
+        pixels = screenshot.toImage()
+        dpr = screenshot.devicePixelRatio()
+        return tuple(any(pixels.pixelColor(round(x * dpr) + dx, round(y * dpr) + dy) == QColor("#1a8cea")
+                         for dx in range(-2, 3) for dy in range(-2, 3))
+                     for x, y in ((mx, my + 90), (mx + 90, my), (mx, fy - 10), (fx - 10, my)))
+
+    assert guide_pixels() == (False, False, False, False)
+    _mouse(canvas, QEvent.Type.MouseButtonPress, QPointF(fx + fw, fy + fh))
+    _mouse(canvas, QEvent.Type.MouseMove, near)
+    assert editor._state.output_size == (450, 600)
+    assert guide_pixels() == (True, True, False, False)
+    _mouse(canvas, QEvent.Type.MouseMove, far)
+    assert guide_pixels() == (False, False, False, False)
+    _mouse(canvas, QEvent.Type.MouseMove, near)
+    _mouse(canvas, QEvent.Type.MouseButtonRelease, near)
+    assert editor._state.output_size == (450, 600)
+    assert guide_pixels() == (False, False, False, False)
+
+
+def test_ed15_locked_corner_chooses_nearest_midpoint(editor):
+    """ED-15: a square stays square when two nearby axes cannot both be reached."""
+    editor._set_aspect(1.0)
+    state = editor._state
+    canvas = editor.crop_canvas
+    crop = g.pan(state.crop, (0, 4 / canvas._view.zoom), state.oriented_size)
+    editor._set_state(state.with_crop(crop), commit=True)
+    view = canvas._view
+    mx, my = view.to_screen(tuple(size / 2 for size in state.oriented_size))
+    fx, fy, fw, fh = view.frame_rect(crop)
+    _drag(canvas, QPointF(fx + fw, fy + fh), QPointF(mx + 2, my + 6))
+    result = editor._state.crop
+    x, y, w, h = view.frame_rect(result)
+    assert x + w == pytest.approx(mx)
+    assert y + h == pytest.approx(my + 4)
+    assert result.w == pytest.approx(result.h)
+    assert g.is_valid(result, state.oriented_size)
+
+
+def test_ed15_unreachable_midpoints_keep_crop_constraints(editor):
+    """ED-15: a midpoint beyond the image bounds or minimum size does not override either."""
+    canvas = editor.crop_canvas
+    state = editor._state
+    crop = CropGeometry(488, 400, 100, 300)  # left edge 12 source pixels before the x midpoint
+    editor._set_state(state.with_crop(crop), commit=True)
+    view = canvas._view
+    mx, _ = view.to_screen((450, 600))
+    fx, fy, fw, fh = view.frame_rect(crop)
+    _drag(canvas, QPointF(fx + fw, fy + fh / 2), QPointF(mx, fy + fh / 2))
+    assert editor._state.crop.w == pytest.approx(g.min_size_for(state.oriented_size))
+    assert editor._state.crop.cx + editor._state.crop.w / 2 == pytest.approx(454)
+
+    editor._set_aspect(1.0)
+    crop = CropGeometry(200, 960, 400, 400)  # a 450px square here would extend below the photo
+    editor._set_state(editor._state.with_crop(crop), commit=True)
+    fx, fy, fw, fh = view.frame_rect(crop)
+    _drag(canvas, QPointF(fx + fw, fy + fh), QPointF(mx, fy + fh + 50 * view.zoom))
+    result = editor._state.crop
+    assert result.w == pytest.approx(440)
+    assert result.h == pytest.approx(440)
+    assert g.is_valid(result, state.oriented_size)
+
+
+def test_ed13_snap_has_hysteresis_against_boundary_jitter(editor):
+    """ED-13: once snapped the edge holds until 14 px away; a pointer wobbling at the boundary cannot toggle it."""
+    canvas = editor.crop_canvas
+    view = canvas._view
+    mx, my = view.to_screen(tuple(size / 2 for size in editor._state.oriented_size))
+    fx, fy, fw, fh = view.frame_rect(editor._state.crop)
+    _mouse(canvas, QEvent.Type.MouseButtonPress, QPointF(fx + fw, fy + fh / 2))
+
+    def edge_after(distance):
+        _mouse(canvas, QEvent.Type.MouseMove, QPointF(mx + distance, fy + fh / 2))
+        rect = view.frame_rect(editor._state.crop)
+        return rect[0] + rect[2] - mx
+
+    assert edge_after(20) == pytest.approx(20)  # free
+    assert edge_after(7) == pytest.approx(0)  # engaged
+    assert [edge_after(d) for d in (9, 12, 13, 9, 12)] == [pytest.approx(0)] * 5  # holds, however it wobbles
+    assert edge_after(15) == pytest.approx(15)  # released
+    assert edge_after(9) == pytest.approx(9)  # not re-engaged until inside 8 px again
+    assert edge_after(13) == pytest.approx(13)
+    assert edge_after(8) == pytest.approx(0)
+    _mouse(canvas, QEvent.Type.MouseButtonRelease, QPointF(mx + 8, fy + fh / 2))
+
+
+def test_ed16_veil_never_covers_frame_when_edges_touch_photo_edges(qapp):
+    """ED-16: a frame edge on a photo edge, within rounding noise, leaves the frame interior unveiled."""
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtGui import QPainter, QPainterPath, QPolygonF
+
+    from image_classifier.editor.crop_canvas import veil_path
+
+    ix, iy, iw, ih = 456.4, 111.3, 1663.7, 1176.6
+    photo = QPainterPath()
+    photo.addPolygon(QPolygonF([QPointF(ix, iy), QPointF(ix + iw, iy), QPointF(ix + iw, iy + ih), QPointF(ix, iy + ih)]))
+    photo.closeSubpath()
+    rng = random.Random(2)
+    dark = 0
+    for i in range(300):
+        eps = 10 ** rng.uniform(-12, -9)  # the range Qt's path subtraction gets wrong
+        frame = QRectF(ix + rng.choice((-1, 1)) * eps, iy + rng.choice((-1, 1)) * eps, iw / 2, rng.uniform(300, ih))
+        image = QImage(2200, 1400, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(QColor(255, 255, 255))
+        painter = QPainter(image)
+        painter.fillPath(veil_path(photo, frame), QColor(0, 0, 0, 150))
+        painter.end()
+        centre, beside = frame.center().toPoint(), QPoint(int(frame.right() + 40), int(frame.center().y()))
+        assert image.pixelColor(beside).red() < 200  # still dims the rest of the photo
+        dark += image.pixelColor(centre).red() < 200
+    assert dark == 0, f"veil covered the frame interior in {dark} of 300 repaints"

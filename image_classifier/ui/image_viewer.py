@@ -460,7 +460,10 @@ class AdvancedGraphicsImageViewer(QGraphicsView):
             frame = display_cache[1] if display_cache is not None else previous
             shown = self.pixmap_item.pixmap()
             covers = max(shown.width(), shown.height()) >= self.preview_dimension() - 2
-            small_source = max(pixmap.width(), pixmap.height()) <= self.preview_dimension()
+            source_longest = max(pixmap.width(), pixmap.height())
+            # A source below the preview size needs no re-render only if the shown frame already is
+            # (nearly) that whole source; a smaller startup preview would stay stretched (CV-9).
+            small_source = source_longest <= self.preview_dimension() and max(shown.width(), shown.height()) >= source_longest - 2
             if covers or small_source or not self.auto_fit:
                 self._display_cache = (pixmap.cacheKey(), frame) if frame is not None else None
                 return
