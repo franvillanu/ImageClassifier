@@ -1,4 +1,5 @@
 """Executable form of docs/specs/SPEC-004-editor-view.md."""
+import random
 import time
 
 import numpy as np
@@ -499,3 +500,30 @@ def test_ed13_snap_has_hysteresis_against_boundary_jitter(editor):
     assert edge_after(13) == pytest.approx(13)
     assert edge_after(8) == pytest.approx(0)
     _mouse(canvas, QEvent.Type.MouseButtonRelease, QPointF(mx + 8, fy + fh / 2))
+
+
+def test_ed16_veil_never_covers_frame_when_edges_touch_photo_edges(qapp):
+    """ED-16: a frame edge on a photo edge, within rounding noise, leaves the frame interior unveiled."""
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtGui import QPainter, QPainterPath, QPolygonF
+
+    from image_classifier.editor.crop_canvas import veil_path
+
+    ix, iy, iw, ih = 456.4, 111.3, 1663.7, 1176.6
+    photo = QPainterPath()
+    photo.addPolygon(QPolygonF([QPointF(ix, iy), QPointF(ix + iw, iy), QPointF(ix + iw, iy + ih), QPointF(ix, iy + ih)]))
+    photo.closeSubpath()
+    rng = random.Random(2)
+    dark = 0
+    for i in range(300):
+        eps = 10 ** rng.uniform(-12, -9)  # the range Qt's path subtraction gets wrong
+        frame = QRectF(ix + rng.choice((-1, 1)) * eps, iy + rng.choice((-1, 1)) * eps, iw / 2, rng.uniform(300, ih))
+        image = QImage(2200, 1400, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(QColor(255, 255, 255))
+        painter = QPainter(image)
+        painter.fillPath(veil_path(photo, frame), QColor(0, 0, 0, 150))
+        painter.end()
+        centre, beside = frame.center().toPoint(), QPoint(int(frame.right() + 40), int(frame.center().y()))
+        assert image.pixelColor(beside).red() < 200  # still dims the rest of the photo
+        dark += image.pixelColor(centre).red() < 200
+    assert dark == 0, f"veil covered the frame interior in {dark} of 300 repaints"

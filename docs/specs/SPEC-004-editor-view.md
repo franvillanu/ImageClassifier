@@ -23,6 +23,7 @@ Tests: `tests/test_spec_editor_view.py`
 | ED-13 | While resizing in Recortar, each dragged edge within 8 canvas pixels of the corresponding horizontal or vertical axis through the photo's centre snaps to that axis. Free corners can snap on both axes at once. The threshold stays constant with zoom and the axes follow the photo with pan and straightening. Once snapped, the edge stays on the axis until the pointer is more than 14 canvas pixels away (hysteresis), so a pointer resting near the 8 pixel boundary cannot toggle the snap and the guide back and forth. Dragging farther away resumes free resizing, and releasing on the axis keeps the snapped crop. | The user needs to find and crop precisely at the halfway point of a photo. |
 | ED-14 | Each active midpoint snap shows a blue guide through the photo's centre, clipped to the photo. The guide disappears as soon as the edge leaves the snap range or the drag ends. | The guide shows which halfway point the edge has reached. |
 | ED-15 | Midpoint snapping respects the image bounds, minimum crop size and locked aspect ratio. If the ratio only allows one of two nearby axes, the closest reachable axis wins. | The crop remains valid and keeps the selected proportions. |
+| ED-16 | The dark veil outside the crop frame never covers the inside of the frame, on any repaint, including when a frame edge lies on a photo edge up to floating-point rounding (a crop anchored at the photo's corner). | `QPainterPath.subtracted()` returned a path that still covered the frame for edges differing by ~1e-12, so the crop interior flickered dark/bright while dragging. |
 
 ## Evidence
 
@@ -69,6 +70,8 @@ Tests: `tests/test_spec_editor_view.py`
   8.5 px → 0 → 8.5 px at the single 8 px boundary: no feedback loop, no view change, but a pointer resting at
   the boundary toggles snap and guide on every pixel of tremor. Hypothesis (not reproduced live): that toggling
   is the flicker. The hysteresis test fails on the old code (edge follows the pointer at 9 px after engaging).
+
+- 2026-12-06 — ED-16 (user GIF, 61→36 frames at 5 fps): while dragging the bottom edge up with the crop anchored at the photo's top-left, the interior alternates between true colour and the veil's dim grey from one frame to the next (pixel at the frame centre (70,26,14) vs (32,8,2); outside unchanged). The veil was `image.subtracted(frame_path)`. Isolated Qt test: with frame and photo edges equal, 0/5000 failures; differing by 1e-12, 182/5000; by 1e-9, 1206/5000; by 1e-7 or more, 0. The snap code produces exact halves with ~1e-13 noise on the anchored edges, which is why it appeared with the guides. Fix: fill an odd-even path (photo polygon + frame rectangle) instead of a boolean subtraction. The ED-16 test renders 300 such frames: it fails on the old subtraction (interior dark) and passes with the odd-even path (0 of 300). Why the snap made it start (exact halves leaving ~1e-13 noise) is a hypothesis; the Qt behaviour and the GIF are measured.
 
 ## Decision log
 

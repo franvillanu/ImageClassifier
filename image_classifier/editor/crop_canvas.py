@@ -114,6 +114,19 @@ def _view_transform(v: g.View) -> QTransform:
                       v.center[0] - z * (c * fx - s * fy), v.center[1] - z * (s * fx + c * fy))
 
 
+def veil_path(image: QPainterPath, frame: QRectF) -> QPainterPath:
+    """The photo minus the crop frame, as the area to dim (ED-16).
+
+    Not ``image.subtracted(frame)``: that boolean operation returns a path that still covers the
+    frame when an edge lies on a photo edge up to rounding (about 1e-12 to 1e-9), so the interior
+    flickered dark. An even-odd fill of both outlines is rasterised, not computed, and has no such case.
+    """
+    path = QPainterPath(image)
+    path.addRect(frame)
+    path.setFillRule(Qt.FillRule.OddEvenFill)
+    return path
+
+
 class CropCanvas(QWidget):
     stateEdited = pyqtSignal(object, bool)  # EditState, committed
     zoomChanged = pyqtSignal(float)  # physical screen pixels per source pixel
@@ -276,9 +289,7 @@ class CropCanvas(QWidget):
         image = QPainterPath()
         image.addPolygon(QPolygonF([QPointF(*view.to_screen(c)) for c in ((0, 0), (W, 0), (W, H), (0, H))]))
         image.closeSubpath()
-        frame_path = QPainterPath()
-        frame_path.addRect(frame)
-        p.fillPath(image.subtracted(frame_path), QColor(0, 0, 0, 150))
+        p.fillPath(veil_path(image, frame), QColor(0, 0, 0, 150))
 
         if self._grid:
             self._paint_grid(p, frame)
