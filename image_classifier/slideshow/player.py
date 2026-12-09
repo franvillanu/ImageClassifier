@@ -30,6 +30,10 @@ def whole_pixel_inset(length, dpr, limit=8):
     return 0
 
 
+HIDE_CONTROLS_MS = 3000
+FIRST_HIDE_CONTROLS_MS = 1500  # first hide after the slideshow starts (SPEC-002 SC-5)
+
+
 class PlayerWindow(QDialog):
     settingsChanged = pyqtSignal(object)
     # photo on screen when the slideshow closes, with its unrotated frame, emitted while the window is
@@ -133,7 +137,7 @@ class PlayerWindow(QDialog):
         self.buttons = {}
         for key, action in (("previous", self.previous), ("play", self.toggle_pause),
                             ("next", self.next), ("settings", self.open_settings),
-                            ("fullscreen", self.toggle_fullscreen), ("close", self.close)):
+                            ("fullscreen", self._fullscreen_button_clicked), ("close", self.close)):
             button = QPushButton(self if key == "close" else self.control_bar)
             button.setAccessibleName(self.t["slideshow_"+key])
             hint = {"previous": "←", "play": "␣", "next": "→", "fullscreen": "F11", "close": "Esc"}.get(key, "")
@@ -178,7 +182,7 @@ class PlayerWindow(QDialog):
         self.decode_refresh_timer.timeout.connect(self._refresh_decode)
         self.hide_timer = QTimer(self)
         self.hide_timer.setSingleShot(True)
-        self.hide_timer.setInterval(3000)
+        self.hide_timer.setInterval(HIDE_CONTROLS_MS)
         self.hide_timer.timeout.connect(self._hide_controls)
         self.notice_timer = QTimer(self)
         self.notice_timer.setSingleShot(True)
@@ -235,6 +239,8 @@ class PlayerWindow(QDialog):
         self.timer.start()
         self.pacer.start()
         self.reveal_controls()
+        self.hide_timer.setInterval(FIRST_HIDE_CONTROLS_MS)  # quicker the first time (SC-5)
+        self.hide_timer.start()
 
     def _update_decode_size(self):
         dimension = preview_dimension_for(self.width()*2, self.height()*2, self.devicePixelRatioF())
@@ -627,6 +633,11 @@ class PlayerWindow(QDialog):
         self._update_decode_size()
         self._update_fullscreen_control()
 
+    def _fullscreen_button_clicked(self):
+        # The window changes state after the click has finished, not inside the button's own
+        # mouse-release handling, which the bar's resize/hide would otherwise interrupt (SC-6).
+        QTimer.singleShot(0, lambda: None if self._closing else self.toggle_fullscreen())
+
     def toggle_fullscreen(self):
         self._fullscreen_change = True
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
@@ -679,6 +690,7 @@ class PlayerWindow(QDialog):
         self.hide_timer.start()
 
     def _hide_controls(self):
+        self.hide_timer.setInterval(HIDE_CONTROLS_MS)
         focus = QApplication.focusWidget()
         focused = focus and (focus is self.controls or self.controls.isAncestorOf(focus) or focus is self.buttons["close"])
         if self.controller.playing and not focused:
