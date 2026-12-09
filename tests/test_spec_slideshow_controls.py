@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QApplication
 from image_classifier.slideshow.player import PlayerWindow
 from image_classifier.slideshow.settings import SlideshowSettings
 
-REQUIRES = ["SC-1", "SC-2", "SC-3", "SC-4"]
+REQUIRES = ["SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6"]
 
 
 class PaintCounter(QObject):
@@ -102,3 +102,24 @@ def test_sc4_controls_reveal_again_after_auto_hide(player, qapp):
     qapp.processEvents()
     assert not player.controls.isHidden()
     player.controller.playing = False
+
+
+def test_sc5_first_hide_is_quicker_then_usual(player, qapp):
+    """SC-5: the first auto-hide uses 1.5 s, later ones 3 s."""
+    from image_classifier.slideshow.player import FIRST_HIDE_CONTROLS_MS, HIDE_CONTROLS_MS
+    assert (FIRST_HIDE_CONTROLS_MS, HIDE_CONTROLS_MS) == (1500, 3000)
+    player._start()
+    assert player.hide_timer.interval() == 1500
+    player._hide_controls()
+    assert player.hide_timer.interval() == 3000
+
+
+def test_sc6_fullscreen_button_defers_the_change(player, qapp):
+    """SC-6: clicking the button does not change the window state inside the click itself."""
+    calls = []
+    player.toggle_fullscreen = lambda: calls.append(1)
+    player.buttons["fullscreen"].click()
+    assert calls == []
+    for _ in range(3):
+        qapp.processEvents()
+    assert calls == [1]
