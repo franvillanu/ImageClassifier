@@ -34,6 +34,9 @@ HIDE_CONTROLS_MS = 3000
 FIRST_HIDE_CONTROLS_MS = 1500  # first hide after the slideshow starts (SPEC-002 SC-5)
 
 
+WINDOWED_SIZE = (1280, 820)  # leaving fullscreen on a window that never had a normal size (SC-6)
+
+
 class PlayerWindow(QDialog):
     settingsChanged = pyqtSignal(object)
     # photo on screen when the slideshow closes, with its unrotated frame, emitted while the window is
@@ -137,7 +140,7 @@ class PlayerWindow(QDialog):
         self.buttons = {}
         for key, action in (("previous", self.previous), ("play", self.toggle_pause),
                             ("next", self.next), ("settings", self.open_settings),
-                            ("fullscreen", self._fullscreen_button_clicked), ("close", self.close)):
+                            ("fullscreen", self.toggle_fullscreen), ("close", self.close)):
             button = QPushButton(self if key == "close" else self.control_bar)
             button.setAccessibleName(self.t["slideshow_"+key])
             hint = {"previous": "←", "play": "␣", "next": "→", "fullscreen": "F11", "close": "Esc"}.get(key, "")
@@ -627,20 +630,34 @@ class PlayerWindow(QDialog):
                 self.showNormal()  # Qt drops a direct fullscreen -> maximized change
             self.setWindowState((self.windowState() & ~(Qt.WindowState.WindowFullScreen | Qt.WindowState.WindowMaximized)) | wanted)
             self.show()
+            if wanted == Qt.WindowState.WindowNoState:
+                self._fit_windowed_geometry()
         finally:
             self.setUpdatesEnabled(True)
             self._fullscreen_change = False
         self._update_decode_size()
         self._update_fullscreen_control()
 
-    def _fullscreen_button_clicked(self):
-        # The window changes state after the click has finished, not inside the button's own
-        # mouse-release handling, which the bar's resize/hide would otherwise interrupt (SC-6).
-        QTimer.singleShot(0, lambda: None if self._closing else self.toggle_fullscreen())
+    def _fit_windowed_geometry(self):
+        """A window opened fullscreen has no normal size of its own: Qt restores it as big as the
+        screen, so leaving fullscreen looked like nothing happened (SPEC-002 SC-6)."""
+        screen = self.screen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        if self.width() < area.width() * 0.9 or self.height() < area.height() * 0.9:
+            return
+        width = min(WINDOWED_SIZE[0], int(area.width() * 0.8))
+        height = min(WINDOWED_SIZE[1], int(area.height() * 0.8))
+        self.setGeometry(area.x() + (area.width() - width) // 2, area.y() + (area.height() - height) // 2, width, height)
 
     def toggle_fullscreen(self):
         self._fullscreen_change = True
-        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        if self.isFullScreen():
+            self.showNormal()
+            self._fit_windowed_geometry()
+        else:
+            self.showFullScreen()
         self._fullscreen_change = False
         self._update_decode_size()
         self._update_fullscreen_control()

@@ -114,12 +114,13 @@ def test_sc5_first_hide_is_quicker_then_usual(player, qapp):
     assert player.hide_timer.interval() == 3000
 
 
-def test_sc6_fullscreen_button_defers_the_change(player, qapp):
-    """SC-6: clicking the button does not change the window state inside the click itself."""
-    calls = []
-    player.toggle_fullscreen = lambda: calls.append(1)
-    player.buttons["fullscreen"].click()
-    assert calls == []
-    for _ in range(3):
-        qapp.processEvents()
-    assert calls == [1]
+def test_sc6_leaving_fullscreen_never_keeps_a_screen_sized_window(player, qapp):
+    """SC-6: a window as large as the screen area is shrunk, centred; a smaller one is kept."""
+    area = player.screen().availableGeometry()
+    player.setGeometry(area)
+    player._fit_windowed_geometry()
+    assert player.width() <= area.width() * 0.8 + 1 and player.height() <= area.height() * 0.8 + 1
+    assert area.contains(player.geometry())
+    small = player.geometry()
+    player._fit_windowed_geometry()
+    assert player.geometry() == small
