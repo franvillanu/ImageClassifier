@@ -2245,7 +2245,10 @@ class PhotoViewer(QMainWindow):
             return norm_images.index(norm_selected)
         if start_at_first:
             return 0
-        return getattr(self, "last_index", 0)
+        last = getattr(self, "last_index", 0)
+        if not isinstance(last, int):
+            last = 0
+        return max(0, min(last, len(self.image_files) - 1))
 
     def load_directory(
         self,
@@ -2316,7 +2319,9 @@ class PhotoViewer(QMainWindow):
     def show_image(self, reset_zoom=None, preserve_zoom=False):
         self.floating_menu.slideshow_button.setEnabled(bool(self.image_files))
         # ——— Per-image history & modified-flag setup ———
+        # CV-12: whatever set the index (config, folder change), it must be valid here.
         if self.image_files:
+            self.current_index = max(0, min(int(self.current_index), len(self.image_files) - 1))
             path = self.image_files[self.current_index]
             self._current_path = path
             self._history.setdefault(path, {"undo": [], "redo": []})
@@ -4385,6 +4390,23 @@ class PhotoViewer(QMainWindow):
 # ------------------------------------------------------------------------
 # main
 # ------------------------------------------------------------------------
+def create_viewer():
+    """Build the main window; if saved settings make startup fail, set them aside and retry (CV-13)."""
+    try:
+        return PhotoViewer()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        config = get_config_file()
+        if os.path.exists(config):
+            backup = config + ".bad"
+            try:
+                os.replace(config, backup)
+            except OSError:
+                pass
+        return PhotoViewer()
+
+
 def main():
     app = QApplication(sys.argv)
 
@@ -4405,7 +4427,7 @@ def main():
     app.setWindowIcon(QIcon(pixmap))
 
     # Launch your viewer
-    viewer = PhotoViewer()
+    viewer = create_viewer()
     viewer.show()
 
     sys.exit(app.exec())
