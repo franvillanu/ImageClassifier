@@ -2245,7 +2245,10 @@ class PhotoViewer(QMainWindow):
             return norm_images.index(norm_selected)
         if start_at_first:
             return 0
-        return getattr(self, "last_index", 0)
+        last = getattr(self, "last_index", 0)
+        if not isinstance(last, int):
+            last = 0
+        return max(0, min(last, len(self.image_files) - 1))
 
     def load_directory(
         self,

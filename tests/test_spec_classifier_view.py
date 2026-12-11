@@ -7,7 +7,7 @@ from PIL import Image
 from PyQt6.QtCore import QStandardPaths, Qt
 from PyQt6.QtTest import QTest
 
-REQUIRES = ["CV-1", "CV-2", "CV-3", "CV-4", "CV-10"]
+REQUIRES = ["CV-1", "CV-2", "CV-3", "CV-4", "CV-10", "CV-11"]
 
 
 def _wait(qapp, cond, timeout=5.0):
@@ -215,3 +215,14 @@ def test_cv10_moving_never_leaves_the_photo(window, qapp, key):
     centre = viewer.mapToScene(viewer.viewport().rect().center())
     photo = viewer.pixmap_item.sceneBoundingRect()
     assert photo.adjusted(-2, -2, 2, 2).contains(centre)
+
+
+def test_cv11_starting_index_is_always_valid():
+    """CV-11: a stale saved last_index never points outside the image list."""
+    from types import SimpleNamespace
+    from image_classifier.app import PhotoViewer
+
+    f = PhotoViewer._starting_image_index
+    for last, expected in ((99, 2), (-5, 0), (1, 1), ("x", 0)):
+        stub = SimpleNamespace(image_files=["a", "b", "c"], last_index=last)
+        assert f(stub) == expected
