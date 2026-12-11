@@ -7,7 +7,7 @@ from PIL import Image
 from PyQt6.QtCore import QStandardPaths, Qt
 from PyQt6.QtTest import QTest
 
-REQUIRES = ["CV-1", "CV-2", "CV-3", "CV-4", "CV-10", "CV-11"]
+REQUIRES = ["CV-1", "CV-2", "CV-3", "CV-4", "CV-10", "CV-11", "CV-12", "CV-13"]
 
 
 def _wait(qapp, cond, timeout=5.0):
@@ -226,3 +226,32 @@ def test_cv11_starting_index_is_always_valid():
     for last, expected in ((99, 2), (-5, 0), (1, 1), ("x", 0)):
         stub = SimpleNamespace(image_files=["a", "b", "c"], last_index=last)
         assert f(stub) == expected
+
+
+def test_cv12_show_image_survives_out_of_range_index(window):
+    """CV-12: show_image limits a bad current_index instead of raising."""
+    n = len(window.image_files)
+    window.current_index = n + 50
+    window.show_image()
+    assert window.current_index == n - 1
+
+
+def test_cv13_startup_failure_sets_config_aside_and_retries(qapp, tmp_path, monkeypatch):
+    """CV-13: a failing first start moves the config to .bad and starts again."""
+    import image_classifier.app as app_module
+
+    config = tmp_path / "viewer_config.json"
+    config.write_text("{}")
+    monkeypatch.setattr(app_module, "get_config_file", lambda: str(config))
+    calls = []
+
+    def fake_viewer():
+        calls.append(config.exists())
+        if len(calls) == 1:
+            raise IndexError("list index out of range")
+        return "window"
+
+    monkeypatch.setattr(app_module, "PhotoViewer", fake_viewer)
+    assert app_module.create_viewer() == "window"
+    assert calls == [True, False]
+    assert (tmp_path / "viewer_config.json.bad").exists()

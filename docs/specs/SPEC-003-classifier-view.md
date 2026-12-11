@@ -20,6 +20,8 @@ Tests: `tests/test_spec_classifier_view.py`
 
 | CV-10 | In the classifier the photo can be moved (Shift+arrows, Ctrl+←/→, PageUp/PageDown, mouse drag) only until the centre of the window reaches an edge of the photo, so at least half of the photo always stays on screen. | User report: Shift+arrows moved the view outside the photo, which felt strange. Same limit idea as the slideshow (SPEC-002 SP-2). |
 | CV-11 | The starting photo index is always a valid position in the folder's image list: a saved last position beyond the end (photos moved or deleted since) or a negative one falls back to the nearest valid photo, and the app still opens. | Crash at startup (IndexError in show_image) when config last_index exceeded the number of images. |
+| CV-12 | Showing a photo never fails on a bad index: if `current_index` is out of range for the image list when a photo is shown (whatever set it), it is limited to the nearest valid photo. | CV-11 fixed one source of a stale index; this guards the point of use so no other source can stop the app from opening. |
+| CV-13 | If creating the main window fails at startup, the saved settings file is set aside (renamed `viewer_config.json.bad`, not deleted) and the app starts again with default settings, so bad saved state can never keep the app from opening. | Users could not open the app and, being unable to use it, could not update it either; they would have had to reinstall. |
 
 ## Decision log
 - 2026-12-11 — Startup crash `IndexError: list index out of range` in `show_image` via `load_directory`. Evidence: traceback; `_starting_image_index` returns `self.last_index` from config unchecked. Hypothesis (the only unchecked path): stale last_index > len(image_files). Proven by the CV-11 test.
