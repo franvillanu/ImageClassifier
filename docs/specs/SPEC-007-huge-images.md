@@ -25,6 +25,7 @@ screen-sized preview, then a larger **detail** frame (long side 8192 px), and an
 | HI-9 | Edit on a huge image opens the editor in basic mode: only the Crop tab (turn, flip, straighten, aspect, crop) with its Done and Save; the Ajuste and Remove tabs, Auto and copy-to-clipboard are not offered. It works on the frame in memory (detail or preview) while the edit state is in true source pixels. | User: the rotation/alignment screen is what is needed for maps; the full editor needs every pixel in memory. The editor already shows a reduced proxy and only uses the full pixels on save. |
 | HI-10 | Saving from basic mode (copy or replace) renders the edit from the file in a background job, in strips: EXIF upright, turn/flip, straighten and crop in one resampling. The result has exactly the crop's size. A progress dialog shows a real percentage (strips done) with Cancel; cancelling or a failure leaves the original untouched and the editor open. | Same limits as HI-6; one resampling keeps quality; the user must see how far it is. |
 | HI-11 | The file render gives the same pixels as the editor's own render for the same state (turn, straighten, crop), within resampling tolerance. | The user sees the proxy; the saved file must be what they framed. |
+| HI-12 | When Qt cannot decode a huge image's screen-sized preview (TIFF, PNG: Qt has no reduced decode for them and refuses the allocation), the preview is decoded with Pillow instead (long side ≤ the preview size, true source size kept) and shown; the image does not fail with "Failed to read". Only one such decode runs at a time. A non-huge image whose decode fails still reports an error (HI-2). | User: two 46876 × 44960 RGBA TIFFs (2.1 GP, deflate, 512 px tiles) from Tidepoint exports showed "Failed to read": Qt's preview read returned null in 0.0 s and the loader gave up before the Pillow detail path (HI-4), which decodes the same file in 18 s. |
 
 ## Evidence
 
@@ -45,6 +46,9 @@ screen-sized preview, then a larger **detail** frame (long side 8192 px), and an
   Pillow AFFINE resampling per strip. Against the editor's own `render()` on a 640 x 400 image: exact (max diff 0) for
   unrotated crops in all orientations/flips; straightened crops mean diff < 2 (bicubic vs Lanczos). 224 MP JPEG, turn +
   2.5 deg + crop to 11200 x 12800: 70 s, 25 progress steps, exact output size. So ~4 x that, several minutes, for 896 MP.
+- 2026-12-19: Tidepoint export pair (A.tif/B.tif, 46876 × 44960 RGBA, tiff_adobe_deflate, tiled 512, 1.1 GB each). `QImageReader` reads the size
+  but `read()` fails at once with the 512 MB limit; `ImageLoaderRunnable` (progressive) emitted "Failed to read" in 0.0 s.
+  `huge.decode_reduced` on A.tif alone: 8192 × 7857 frame, true size kept, 17.6 s (31 GB machine, 14 GB free).
 
 ## Decision log
 
