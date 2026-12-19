@@ -248,6 +248,7 @@ class ImageLoaderRunnable(QRunnable):
     _cache_lock = threading.RLock()
     _native_decode_slots = threading.Semaphore(_decode_thread_count())
     _heif_decode_slots = threading.Semaphore(1)
+    _huge_decode_slots = threading.Semaphore(1)  # HI-12: one multi-GB Pillow decode at a time
     _disk_cache_limit = 1024 * 1024 * 1024
     _disk_cache_enabled = True
     _disk_cache_estimate = None
@@ -558,6 +559,25 @@ class ImageLoaderRunnable(QRunnable):
                 scaled = True
             return reader.read(), not scaled
 
+    def _read_huge_preview(self):
+        """HI-12: Pillow preview for a huge image Qt could not decode reduced (TIFF, PNG)."""
+        from image_classifier.imaging import huge
+
+        size = getattr(self, "_source_size", None)
+        if not size or not huge.is_huge(*size):
+            raise OSError("preview decode failed")
+        with self._huge_decode_slots:
+            self._raise_if_cancelled()
+            try:
+                img, source_size = huge.decode_reduced(
+                    self.image_path, self.max_dimension, cancelled=lambda: self._cancelled)
+            except huge.Cancelled:
+                raise _LoadCancelled()
+        self._source_size = tuple(source_size)
+        data = img.tobytes("raw", "RGB")
+        image = QImage(data, img.width, img.height, img.width * 3, QImage.Format.Format_RGB888)
+        return image.convertToFormat(QImage.Format.Format_RGB32), False
+
     def _read_full(self):
         with self._native_decode_slots:
             self._raise_if_cancelled()
@@ -664,7 +684,7 @@ class ImageLoaderRunnable(QRunnable):
             if self.load_preview and preview is None:
                 preview, is_full = self._read_qt_preview()
                 if preview.isNull():
-                    raise OSError("preview decode failed")
+                    preview, is_full = self._read_huge_preview()
                 if self._cancelled:
                     return
                 if is_full:

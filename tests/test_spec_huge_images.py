@@ -20,7 +20,7 @@ from image_classifier.imaging import huge
 from image_classifier.imaging.loader import ImageLoaderRunnable
 from image_classifier.workers.huge_worker import HugeRotateWorker
 
-REQUIRES = ["HI-1", "HI-2", "HI-3", "HI-4", "HI-5", "HI-6", "HI-7", "HI-8", "HI-9", "HI-10", "HI-11"]
+REQUIRES = ["HI-1", "HI-2", "HI-3", "HI-4", "HI-5", "HI-6", "HI-7", "HI-8", "HI-9", "HI-10", "HI-11", "HI-12"]
 
 
 def _wait(qapp, cond, timeout=10.0):
@@ -89,6 +89,50 @@ def test_hi2_any_failure_in_the_progressive_path_is_reported(tmp_path, monkeypat
 
     monkeypatch.setattr(ImageLoaderRunnable, "_read_qt_preview", boom)
     ImageLoaderRunnable.drop_cached_pixmap(str(path))
+    errors = []
+    worker = ImageLoaderRunnable(str(path), progressive=True, load_full=False)
+    worker.signals.error.connect(errors.append)
+    worker.run()
+    assert len(errors) == 1
+
+
+# ------------------------------------------------------------------ HI-12
+def test_hi12_huge_preview_falls_back_to_pillow_when_qt_cannot_decode(tmp_path, monkeypatch, qapp):
+    """HI-12: Qt's null preview of a huge TIFF used to end in "Failed to read"."""
+    from PyQt6.QtGui import QImage
+
+    path = tmp_path / "map.tif"
+    Image.new("RGBA", (2000, 1500), (10, 120, 200, 255)).save(path, compression="tiff_adobe_deflate")
+    monkeypatch.setattr(huge, "HUGE_PIXELS", 1_000_000)
+    monkeypatch.setattr(ImageLoaderRunnable, "_disk_cache_enabled", False)
+    ImageLoaderRunnable.drop_cached_pixmap(str(path))
+    real = ImageLoaderRunnable._read_qt_preview
+
+    def qt_refuses(self):
+        real(self)                       # records the source size, like the real reader
+        return QImage(), False
+
+    monkeypatch.setattr(ImageLoaderRunnable, "_read_qt_preview", qt_refuses)
+    errors, previews = [], []
+    worker = ImageLoaderRunnable(str(path), max_dimension=512, progressive=True, load_full=False)
+    worker.signals.error.connect(errors.append)
+    worker.signals.previewReady.connect(previews.append)
+    worker.run()
+    assert not errors
+    assert len(previews) == 1
+    assert max(previews[0].image.width(), previews[0].image.height()) <= 512
+    assert previews[0].source_size == (2000, 1500)
+
+
+def test_hi12_small_image_with_failed_decode_still_errors(tmp_path, monkeypatch, qapp):
+    """HI-12: the fallback is for huge images only; others keep reporting the error (HI-2)."""
+    from PyQt6.QtGui import QImage
+
+    path = tmp_path / "small.tif"
+    Image.new("RGB", (100, 100), "gray").save(path)
+    ImageLoaderRunnable.drop_cached_pixmap(str(path))
+    monkeypatch.setattr(ImageLoaderRunnable, "_disk_cache_enabled", False)
+    monkeypatch.setattr(ImageLoaderRunnable, "_read_qt_preview", lambda self: (QImage(), False))
     errors = []
     worker = ImageLoaderRunnable(str(path), progressive=True, load_full=False)
     worker.signals.error.connect(errors.append)
