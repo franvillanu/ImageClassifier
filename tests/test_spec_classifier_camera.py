@@ -9,7 +9,7 @@ from image_classifier.imaging.loader import ImageFrame, ImageLoaderRunnable
 from image_classifier.ui.image_viewer import AdvancedGraphicsImageViewer
 from tests.test_spec_classifier_view import window  # noqa: F401 (shared app fixture)
 
-REQUIRES = ["CV-5", "CV-6", "CV-7", "CV-8", "CV-9"]
+REQUIRES = ["CV-5", "CV-6", "CV-7", "CV-8", "CV-9", "CV-14"]
 
 
 @pytest.fixture
@@ -304,3 +304,24 @@ def test_cv9_photo_smaller_than_screen_still_replaces_stale_preview(view, qapp):
     full.fill(Qt.GlobalColor.gray)
     view._attach_full_resolution(full, view.current_load_id)
     assert _shown_longest(view) == 1800  # drawn from the full source, not the stretched 1024 preview
+
+
+def test_cv14_zoom_out_can_return_to_fit_on_a_huge_photo(view, qapp):
+    """CV-14: a map that fits at 4.6 % was clamped at 10 % and never got back to fit."""
+    view.onImageLoaded(view.original_pixmap, True, False, view.current_load_id, source_size=(46876, 44960))
+    view.adjustToFit()
+    fit = view.fit_zoom_factor
+    assert fit < 0.1
+    view.zoom_in()
+    assert view.zoom_factor == pytest.approx(fit * 1.1)       # one step, not a jump to 10 %
+    for _ in range(20):
+        view.zoom_out()
+    assert view.zoom_factor == pytest.approx(fit)
+
+
+def test_cv14_zoom_out_limit_is_still_10_percent_for_ordinary_photos(view):
+    """CV-14: photos that fit above 10 % keep the old limit."""
+    for _ in range(60):
+        view.zoom_out()
+    assert view.zoom_factor == pytest.approx(0.1)
+

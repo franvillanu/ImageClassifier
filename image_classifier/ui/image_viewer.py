@@ -829,7 +829,7 @@ class AdvancedGraphicsImageViewer(QGraphicsView):
             anchor = QPointF(self.viewport().rect().center())
         point = self.mapToScene(anchor.toPoint())
         old_scale = self._camera.scale
-        self._camera = self._camera.zoom(factor)
+        self._camera = self._camera.zoom(factor, min(0.1, self.fit_zoom_factor))  # CV-14
         # Preserve the source point under the pointer (or viewport centre).
         cx, cy = self._camera.centre
         ratio = old_scale / self._camera.scale
