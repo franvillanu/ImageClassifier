@@ -23,9 +23,9 @@ class Camera:
                     max(1, viewport_height - 4) / height)
         return Camera(ViewMode.FIT, scale, (width / 2, height / 2))
 
-    def zoom(self, factor):
+    def zoom(self, factor, min_scale=0.1):
         return replace(self, mode=ViewMode.MANUAL,
-                       scale=max(0.1, min(3.0, self.scale * factor)))
+                       scale=max(min_scale, min(3.0, self.scale * factor)))
 
     def rotate_clockwise(self, height):
         x, y = self.centre
